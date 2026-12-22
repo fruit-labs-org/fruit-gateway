@@ -1,0 +1,63 @@
+{
+  "name": "fruit-gateway",
+  "version": "0.1.0",
+  "description": "One local home for all your MCP servers. Connect every account once, choose what each AI agent can use, and keep the logins encrypted on your own computer.",
+  "type": "module",
+  "bin": {
+    "fruit-gateway": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.txt"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && node dist/cli.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p ui",
+    "site": "node site/build.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-gateway",
+    "mcp-server",
+    "oauth",
+    "claude",
+    "codex",
+    "cursor",
+    "ai-agents",
+    "self-hosted",
+    "fruit-labs"
+  ],
+  "author": "Fruit Labs",
+  "license": "MIT",
+  "homepage": "https://gateway.fruitlabs.online",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fruit-labs-org/fruit-gateway.git"
+  },
+  "bugs": "https://github.com/fruit-labs-org/fruit-gateway/issues",
+  "devDependencies": {
+    "@fruit-labs/design": "^0.6.0",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}
