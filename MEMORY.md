@@ -1,6 +1,6 @@
 # Where the work stands (2026-12-22)
 
-Launched on 2026-12-22 except npm: the owner runs `npm login && npm publish --access public`.
+Launched on 2026-12-22. npm `fruit-gateway` 0.1.0 is live; a clean `npx` install from the registry started and served the UI on macOS.
 - Site: https://gateway.fruitlabs.online, version d4bb31dc. Main site section: https://fruitlabs.online, version cc35fb90.
 - Code: github.com/fruit-labs-org/fruit-gateway, branch main.
 
@@ -11,8 +11,8 @@ Launched on 2026-12-22 except npm: the owner runs `npm login && npm publish --ac
 - Notion sign-in reaches Notion's page. No provider login has been completed yet. Atlassian sign-in unverified.
 
 ## Next steps
-1. After npm publish: check the registry (a new package can wait about 15 minutes in review), then a clean `npx fruit-gateway` on a machine that never had it. Until then the site's install command does not work.
-2. Trailer: `~/Movies/Motion/fruit-gateway-trailer` (see its MEMORY.md; voiceover waits for ElevenLabs credits).
+1. Next release: bump the version, update CHANGELOG, build, test; the owner runs `npm publish --access public`.
+2. Trailer: `~/Movies/Motion/fruit-gateway-trailer` finished with voice and captions, waiting for review.
 3. Complete one real provider login (Notion or GitHub) and try Codex.
 
 ## Known limits
