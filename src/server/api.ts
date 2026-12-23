@@ -26,7 +26,11 @@ const password = (v: unknown): string => {
 const mask = (o: Record<string, string> = {}) => Object.fromEntries(Object.keys(o).map((k) => [k, KEEP]));
 const merge = (next: any, old: Record<string, string> = {}) => {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(next ?? {})) if (k.trim() && typeof v === 'string') { const value = v === KEEP ? old[k] : v; if (value !== undefined) out[k.trim()] = value; }
+  for (const [k, v] of Object.entries(next ?? {})) {
+    if (!k.trim() || typeof v !== 'string') continue;
+    if (v === KEEP && old[k] === undefined) throw new Fail(400, `Enter the value of "${k.trim().slice(0, 40)}" again. A saved value belongs to its old name.`);
+    out[k.trim()] = v === KEEP ? old[k] : v;
+  }
   return out;
 };
 

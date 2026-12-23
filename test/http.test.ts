@@ -54,6 +54,19 @@ describe('secrets in the admin page', () => {
     await g.api('PATCH', `connection/${c.id}`, { url: 'https://other.example/mcp', auth: 'none' });
     expect(JSON.stringify(g.store.secret(c.id))).not.toContain('HIDDEN');
   });
+  it('asks again when a saved header or variable gets a new name, instead of dropping it', async () => {
+    const dots = '••••••••';
+    const { body: c } = await g.api('POST', 'connections', { label: 'Ren', transport: 'http', url: m.url, headers: { 'X-One': 'one' } });
+    const r = await g.api('PATCH', `connection/${c.id}`, { headers: { 'X-New': dots } });
+    expect([r.status, r.body.error]).toEqual([400, expect.stringContaining('"X-New"')]);
+    expect(g.store.secret(c.id).headers).toEqual({ 'X-One': 'one' });
+    expect((await g.api('PATCH', `connection/${c.id}`, { headers: { 'X-New': 'two' } })).status).toBe(200);
+    expect(g.store.secret(c.id).headers).toEqual({ 'X-New': 'two' });
+    const { body: l } = await g.api('POST', 'connections', { label: 'Var', transport: 'stdio', command: process.execPath, args: ['-e', '0'], env: { A: 'one' } });
+    expect((await g.api('PATCH', `connection/${l.id}`, { env: { B: dots } })).status).toBe(400);
+    expect(g.store.secret(l.id).env).toEqual({ A: 'one' });
+    for (const x of [c, l]) await g.api('DELETE', `connection/${x.id}`);
+  });
   it('checks what people type', async () => {
     const add = (b: any) => g.api('POST', 'connections', { label: 'X', transport: 'auto', ...b }).then((r) => r.status);
     expect(await add({ url: 'file:///etc/passwd' })).toBe(400);

@@ -1,6 +1,6 @@
 import { Button, Callout, CopyButton, PasswordField, Select, TextField } from '@fruit-labs/design';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, get, go, Mark, post, useBusy, useData, type State } from './lib';
+import { ApiError, go, Mark, plural, post, useBusy, useData, type State } from './lib';
 
 function Gate({ state, title, text, children }: { state: State; title: string; text?: ReactNode; children: ReactNode }) {
   return (
@@ -29,21 +29,22 @@ export function Recovery({ code, onDone }: { code: string; onDone: () => void })
   </>);
 }
 
-export function Setup({ state, code: given, onDone }: { state: State; code?: string; onDone: () => void }) {
+export interface NewCode { title: string; text: string; code: string }
+export const SaveCode = ({ state, code, onDone }: { state: State; code: NewCode; onDone: () => void }) => <Gate state={state} title={code.title} text={code.text}><div className="stack"><Recovery code={code.code} onDone={onDone} /></div></Gate>;
+
+export function Setup({ state, code: given, onCode }: { state: State; code?: string; onCode: (c: NewCode) => void }) {
   const [v, set] = useState({ email: '', password: '', again: '', code: given ?? '' });
-  const [recovery, setRecovery] = useState('');
   const f = useForm(async () => {
     if (v.password.length < 10) throw new Error('Use at least 10 characters for the password.');
     if (v.password !== v.again) throw new Error('The two passwords are different.');
-    setRecovery((await post('setup', v)).recovery);
+    onCode({ title: 'Save your recovery code', text: 'Forgot your password one day? This code sets a new one.', code: (await post('setup', v)).recovery });
   });
-  if (recovery) return <Gate state={state} title="Save your recovery code" text="Forgot your password one day? This code sets a new one."><div className="stack"><Recovery code={recovery} onDone={() => { go(''); onDone(); }} /></div></Gate>;
   const on = (k: keyof typeof v) => ({ value: v[k], onChange: (e: any) => set({ ...v, [k]: e.target.value }) });
   return (
     <Gate state={state} title="Set up your gateway" text="Your email is only a login name. Nothing is sent anywhere.">
       <form className="stack" onSubmit={f.submit}>
-        {!given && <TextField label="Setup code" hint="Shown in the terminal where you started Fruit Gateway" required autoComplete="off" {...on('code')} />}
-        <TextField label="Admin email" type="email" icon="mail" required autoFocus autoComplete="username" {...on('email')} />
+        {!given && <TextField label="Setup code" hint="Shown in the terminal where you started Fruit Gateway" required autoFocus autoComplete="off" {...on('code')} />}
+        <TextField label="Admin email" type="email" icon="mail" required autoFocus={!!given} autoComplete="username" {...on('email')} />
         <PasswordField label="Password" hint="At least 10 characters. It also encrypts your logins." required autoComplete="new-password" {...on('password')} />
         <PasswordField label="Password again" required autoComplete="new-password" {...on('again')} />
         {f.error && <Callout tone="danger">{f.error}</Callout>}
@@ -53,16 +54,14 @@ export function Setup({ state, code: given, onDone }: { state: State; code?: str
   );
 }
 
-export function Login({ state, onDone }: { state: State; onDone: () => void }) {
+export function Login({ state, onDone, onCode }: { state: State; onDone: () => void; onCode: (c: NewCode) => void }) {
   const [mode, setMode] = useState<'in' | 'forgot'>('in');
   const [v, set] = useState({ email: '', password: '', code: '' });
-  const [recovery, setRecovery] = useState('');
   const f = useForm(async () => {
     if (mode === 'in') { await post('login', v); onDone(); }
-    else setRecovery((await post('recover', v)).recovery);
+    else onCode({ title: 'Save your new recovery code', text: 'Your password is changed. The old code no longer works.', code: (await post('recover', v)).recovery });
   });
   const on = (k: keyof typeof v) => ({ value: v[k], onChange: (e: any) => set({ ...v, [k]: e.target.value }) });
-  if (recovery) return <Gate state={state} title="Save your new recovery code" text="Your password is changed. The old code no longer works."><div className="stack"><Recovery code={recovery} onDone={onDone} /></div></Gate>;
   if (mode === 'forgot') return (
     <Gate state={state} title="Set a new password" text="Use the recovery code you saved during setup.">
       <form className="stack" onSubmit={f.submit}>
@@ -93,12 +92,12 @@ export function Authorize({ state, id }: { state: State; id: string }) {
   const [profile, setProfile] = useState('default');
   const [busy, run] = useBusy();
   const answer = (allow: boolean) => run(async () => { location.href = (await post(`authorize/${id}`, { allow, profile })).url; });
-  if (error) return <Gate state={state} title="This request has expired" text={error.message}><Button block onClick={() => go('')}>Open the gateway</Button></Gate>;
+  if (error) return <Gate state={state} title={error.status === 404 ? 'This request has expired' : 'That did not work'} text={error.status === 404 ? 'Start again from your agent.' : error.message}><Button block onClick={() => go('')}>Open the gateway</Button></Gate>;
   if (!data) return null;
   return (
     <Gate state={state} title={`Let “${data.name}” use your tools?`} text={<>It will return to <b>{data.returnsTo}</b>. Only allow this if you just started it yourself.</>}>
       <div className="stack">
-        <Select label="What it can use" value={profile} onChange={setProfile} options={(profiles ?? []).map((p) => ({ value: p.id, label: p.name, description: `${p.tools} tools` }))} />
+        <Select label="What it can use" value={profile} onChange={setProfile} options={(profiles ?? []).map((p) => ({ value: p.id, label: p.name, description: plural(p.tools, 'tool') }))} />
         <Button size="lg" block loading={busy} onClick={() => answer(true)}>Allow</Button>
         <Button size="lg" variant="gray" block onClick={() => answer(false)}>Do not allow</Button>
       </div>

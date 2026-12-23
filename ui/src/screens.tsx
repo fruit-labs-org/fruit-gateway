@@ -33,7 +33,9 @@ export function Home({ state }: { state: State }) {
 // ---------- profiles ----------
 export function Profiles({ id }: { id?: string }) {
   const { data, reload } = useData<any[]>('profiles');
+  useEffect(() => { if (data) reload(); }, [id]); // it may have been made or changed in another tab
   if (!data) return <Wait />;
+  if (id && id !== 'new' && !data.some((x) => x.id === id)) return <><Head title="Profiles" /><Card><EmptyState icon="person" title="This profile no longer exists" action={<Button onClick={() => go('profiles')}>All profiles</Button>} /></Card></>;
   if (id) return <ProfileEdit key={id} p={data.find((x) => x.id === id)} onSaved={reload} />;
   return (<>
     <Head title="Profiles" text="A profile decides which accounts and tools an agent can use."><Button icon="plus" onClick={() => go('profiles/new')}>New profile</Button></Head>
@@ -55,10 +57,10 @@ function ProfileEdit({ p, onSaved }: { p?: any; onSaved: () => void }) {
     <a className="back" href="#/profiles">← Profiles</a>
     <Head title={p ? p.name : 'New profile'} />
     <Card><form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <TextField label="Name" required placeholder="Work only" value={v.name} onChange={(e: any) => set({ ...v, name: e.target.value })} />
+      <TextField label="Name" required maxLength={60} placeholder="Work only" value={v.name} onChange={(e: any) => set({ ...v, name: e.target.value })} />
       <div><p className="label">How agents see the tools</p><SegmentedControl label="How agents see the tools" value={v.mode} onChange={(mode) => set({ ...v, mode })} options={[{ value: 'all', label: 'List every tool' }, { value: 'search', label: 'Search mode' }]} />
         <p className="muted small">{v.mode === 'search' ? 'Agents get two tools, “find tool” and “call tool”. This saves a lot of context when you have many tools.' : 'Agents see each tool by name. Best for a small set of tools.'}</p></div>
-      <div className="row between"><span><b>Include MCPs I add later</b><span className="muted block">New connections are allowed by themselves</span></span><Switch label="Include MCPs I add later" checked={v.includeNew} onChange={(includeNew) => set({ ...v, includeNew, rules: Object.fromEntries(conns.map((c) => [c.id, rule(c.id)])) })} /></div>
+      <div className="row between keep"><span><b>Include MCPs I add later</b><span className="muted block">New connections are allowed by themselves</span></span><Switch label="Include MCPs I add later" checked={v.includeNew} onChange={(includeNew) => set({ ...v, includeNew, rules: Object.fromEntries(conns.map((c) => [c.id, rule(c.id)])) })} /></div>
       <div><p className="label">Accounts</p>{conns.map((c) => { const r = rule(c.id); return <div key={c.id}><div className="conn"><Tile name={c.label} color={c.color} size={32} /><div className="conn-main"><b>{c.label}</b><span className="muted">{r.on ? plural(Math.max(0, c.tools - r.off.length), 'tool') : 'Not allowed'}</span></div><div className="conn-side">{r.on && c.tools > 0 && <Button size="sm" variant="plain" onClick={() => setOpen(open === c.id ? null : c.id)}>{open === c.id ? 'Close' : 'Choose tools'}</Button>}<Switch label={`Allow ${c.label}`} checked={r.on} onChange={(on) => put(c.id, { on })} /></div></div>
         {open === c.id && r.on && (detail ? <div className="sub">{detail.toolList.map((t: any) => <div className="tool" key={t.name}><span className="tool-main"><b>{t.title || t.name}</b><span className="muted clip">{t.description}</span></span><Switch label={`Allow ${t.name}`} checked={!r.off.includes(t.name) && !detail.offTools.includes(t.name)} disabled={detail.offTools.includes(t.name)} onChange={(on) => put(c.id, { off: on ? r.off.filter((n) => n !== t.name) : [...r.off, t.name] })} /></div>)}</div> : <Wait />)}</div>; })}
         {!conns.length && <p className="muted">No connections yet.</p>}</div>
@@ -85,7 +87,7 @@ export function Agents({ state }: { state: State }) {
     {state.local && <Card title="On this computer" subtitle="One click adds Fruit Gateway to the app’s settings. A copy of the old settings is kept next to them."><div className="cards flush">{data.apps.filter((a: any) => a.detected).map((a: any) => <div className="pick still" key={a.id}><Tile name={a.name} /><span><b>{a.name}</b><span className="muted">{a.connected ? 'Connected' : 'Found on this computer'}</span></span><Button size="sm" variant={a.connected ? 'gray' : 'filled'} onClick={() => setAdd({ ...a, profile: 'default' })}>{a.connected ? 'Reconnect' : 'Connect'}</Button></div>)}</div>{!data.apps.some((a: any) => a.detected) && <p className="muted">No supported apps found. Use “Other agent”.</p>}</Card>}
     <Card title="By hand"><div className="stack"><p className="muted">Any agent that supports MCP over HTTP can use this address. Agents that support OAuth can sign in with the browser. Others need a key from “Other agent”.</p><div className="address"><code>{data.endpoint}</code><CopyButton text={data.endpoint} label="Copy" variant="gray" /></div></div></Card>
     <Modal open={!!add} onClose={() => setAdd(null)} title={add?.id ? `Connect ${add.name}` : 'Connect another agent'} description={add?.id ? `This changes ${add.file}. A backup is saved first.` : 'You get a key and a settings block to paste.'} footer={<><Button variant="gray" onClick={() => setAdd(null)}>Cancel</Button>{add?.id && <Button variant="gray" loading={busy} onClick={() => create(false)}>Show me the settings</Button>}<Button loading={busy} disabled={!add?.name} onClick={() => create(!!add?.id)}>{add?.id ? 'Connect' : 'Create key'}</Button></>}>
-      <div className="stack">{!add?.id && <TextField label="Name" required placeholder="My agent" value={add?.name ?? ''} onChange={(e: any) => setAdd({ ...add, name: e.target.value })} />}<Select label="What it can use" value={add?.profile} onChange={(profile) => setAdd({ ...add, profile })} options={profiles.map((p) => ({ value: p.id, label: p.name, description: plural(p.tools, 'tool') }))} /></div></Modal>
+      <div className="stack">{!add?.id && <TextField label="Name" required maxLength={60} placeholder="My agent" value={add?.name ?? ''} onChange={(e: any) => setAdd({ ...add, name: e.target.value })} />}<Select label="What it can use" value={add?.profile} onChange={(profile) => setAdd({ ...add, profile })} options={profiles.map((p) => ({ value: p.id, label: p.name, description: plural(p.tools, 'tool') }))} /></div></Modal>
     <Modal open={!!made} onClose={() => setMade(null)} size="lg" title="Copy the settings now" description="The key is shown only this once." footer={<Button onClick={() => setMade(null)}>Done</Button>}>{made && <div className="stack">{made.manual && <Callout tone="warning">{made.manual}. Add this part by hand.</Callout>}<CodeBlock title={made.file ?? 'MCP settings'} code={made.snippet} /><div className="address"><code>{made.key}</code><CopyButton text={made.key} label="Copy key" variant="gray" /></div></div>}</Modal>
     <ConfirmDialog open={!!gone} tone="danger" title={`Remove ${gone?.name}?`} description="Its key stops working at once." confirmLabel="Remove" onCancel={() => setGone(null)} onConfirm={() => del(`agent/${gone.id}`).then((r) => { setGone(null); r.note ? oops(new Error(r.note)) : ok('Removed'); reload(); }, oops)} />
   </>);
@@ -95,15 +97,16 @@ export function Agents({ state }: { state: State }) {
 export function Activity() {
   const [f, setF] = useState('all');
   const [more, setMore] = useState<any[]>([]);
+  const [end, setEnd] = useState(false); // the oldest call is on the page
   const [open, setOpen] = useState<any>(null);
   const [clear, setClear] = useState(false);
   const { data, reload } = useData<any[]>(`activity?limit=100${f === 'failed' ? '&failed=1' : ''}`, 3000);
   const rows = data && [...data, ...more.filter((m) => m.id < (data.at(-1)?.id ?? 0))];
   return (<>
-    <Head title="Activity" text="Every call your agents made through the gateway. It stays on this machine."><SegmentedControl label="Filter" value={f} onChange={(x) => { setF(x); setMore([]); }} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />{!!rows?.length && <Button variant="gray" onClick={() => setClear(true)}>Clear</Button>}</Head>
-    {!rows ? <Wait /> : <Card>{rows.length ? <><Calls rows={rows} onOpen={setOpen} />{rows.length >= 100 && <div className="row center pad"><Button variant="gray" onClick={() => api<any[]>('GET', `activity?limit=100&before=${rows.at(-1).id}${f === 'failed' ? '&failed=1' : ''}`).then((n) => setMore([...more, ...n]), oops)}>Show older</Button></div>}</> : <EmptyState icon="chart" title={f === 'failed' ? 'No failed calls' : 'No calls yet'} description="Connect an agent and ask it to use one of your tools." />}</Card>}
+    <Head title="Activity" text="Every call your agents made through the gateway. It stays on this machine."><SegmentedControl label="Filter" value={f} onChange={(x) => { setF(x); setMore([]); setEnd(false); }} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />{!!rows?.length && <Button variant="gray" onClick={() => setClear(true)}>Clear</Button>}</Head>
+    {!rows ? <Wait /> : <Card>{rows.length ? <><Calls rows={rows} onOpen={setOpen} />{rows.length >= 100 && !end && <div className="row center pad"><Button variant="gray" onClick={() => api<any[]>('GET', `activity?limit=100&before=${rows.at(-1).id}${f === 'failed' ? '&failed=1' : ''}`).then((n) => { setMore([...rows, ...n]); setEnd(n.length < 100); }, oops)}>Show older</Button></div>}</> : <EmptyState icon="chart" title={f === 'failed' ? 'No failed calls' : 'No calls yet'} description="Connect an agent and ask it to use one of your tools." />}</Card>}
     <Modal open={!!open} size="lg" onClose={() => setOpen(null)} title={open?.tool} description={open && `${open.conn} · ${open.agent} · ${new Date(open.ts).toLocaleString()}`}>{open && <div className="stack"><CodeBlock title="Input" code={open.detail.input || '{}'} /><CodeBlock title="Answer" code={open.detail.output || ''} /></div>}</Modal>
-    <ConfirmDialog open={clear} tone="danger" title="Clear all activity?" description="This cannot be undone." confirmLabel="Clear" onCancel={() => setClear(false)} onConfirm={() => del('activity').then(() => { setClear(false); setMore([]); reload(); }, oops)} />
+    <ConfirmDialog open={clear} tone="danger" title="Clear all activity?" description="This cannot be undone." confirmLabel="Clear" onCancel={() => setClear(false)} onConfirm={() => del('activity').then(() => { setClear(false); setMore([]); setEnd(false); reload(); }, oops)} />
   </>);
 }
 
@@ -162,10 +165,11 @@ function Ask({ title, text, next, strong, danger, app, email, go: send, onClose 
   const [v, set] = useState<any>({ password: '', next: '', label: '', clientId: '', clientSecret: '', email: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const on = (k: string) => ({ value: v[k], onChange: (e: any) => set({ ...v, [k]: e.target.value }) });
   const submit = async () => { setBusy(true); setError(''); try { await send(v); onClose(); } catch (e) { setError((e as Error).message); setBusy(false); } };
-  return <Modal open onClose={onClose} title={title} description={text} footer={<><Button variant="gray" onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'filled'} loading={busy} onClick={submit}>{app ? 'Add' : 'Continue'}</Button></>}>
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+  return <Modal open onClose={onClose} title={title} description={text} footer={<><Button variant="gray" onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'filled'} loading={busy} onClick={() => form.current?.requestSubmit()}>{app ? 'Add' : 'Continue'}</Button></>}>
+    <form ref={form} className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {app ? <><TextField label="Name" required placeholder="GitHub app" {...on('label')} /><TextField label="Client ID" required autoComplete="off" {...on('clientId')} /><PasswordField label="Client secret" autoComplete="off" hint="Leave empty if the provider gave you none" {...on('clientSecret')} /></> : <>
         {email && <TextField label="New email" type="email" required {...on('email')} />}
         <PasswordField label="Your password" required autoComplete="current-password" {...on('password')} />

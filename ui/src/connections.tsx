@@ -1,5 +1,5 @@
 import { Badge, Button, Callout, Card, CodeBlock, ConfirmDialog, Drawer, EmptyState, IconButton, Menu, PasswordField, SearchField, SegmentedControl, Select, Spinner, Switch, Tabs, Textarea, TextField } from '@fruit-labs/design';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { del, get, go, Head, ok, oops, patch, plural, post, signIn, Tile, useBusy, useData, type Conn } from './lib';
 
 const STATUS: Record<string, [string, any]> = { ready: ['Connected', 'success'], starting: ['Starting', 'neutral'], signin: ['Sign in needed', 'warning'], error: ['Problem', 'danger'], off: ['Off', 'neutral'] };
@@ -50,13 +50,22 @@ const join = (a: string[]) => a.map((x) => (/^[^\s"']+$/.test(x) ? x : `"${x.rep
 const pack = (f: Form) => ({ label: f.label, provider: f.provider, ...(f.kind === 'local' ? { transport: 'stdio', command: f.command, args: split(f.args), env: Object.fromEntries(f.env), cwd: f.cwd }
   : { transport: f.transport, url: f.url, auth: f.auth, token: f.token, headers: Object.fromEntries(f.headers), oauthApp: f.oauthApp, scope: f.scope }) });
 
+/** A saved secret shows as dots. The field looks empty while you are in it, but it keeps the saved value until you type a new one. */
+function Secret({ value, onChange, required, ...rest }: { value: string; onChange: (v: string) => void; required?: boolean } & Record<string, any>) {
+  const [inside, setInside] = useState(false);
+  const saved = useRef(false);
+  if (value === KEEP) saved.current = true;
+  return <PasswordField autoComplete="off" {...rest} required={required && value !== KEEP} value={inside && value === KEEP ? '' : value} onFocus={() => setInside(true)} onBlur={() => setInside(false)} onChange={(e: any) => onChange(e.target.value || (saved.current ? KEEP : ''))} />;
+}
 function Pairs({ label, value, onChange, name }: { label: string; value: Pair[]; onChange: (v: Pair[]) => void; name: string }) {
   const put = (i: number, p: Pair) => onChange(value.map((x, j) => (j === i ? p : x)));
+  const ids = useRef<number[]>([]), next = useRef(0); // a row keeps its own state when one above it is removed
+  while (ids.current.length < value.length) ids.current.push(next.current++);
   return <fieldset className="pairs"><legend>{label}</legend>
-    {value.map(([k, v], i) => <div className="pair" key={i}>
+    {value.map(([k, v], i) => <div className="pair" key={ids.current[i]}>
       <TextField aria-label={`${name} ${i + 1} name`} placeholder="Name" value={k} onChange={(e: any) => put(i, [e.target.value, v])} />
-      <PasswordField aria-label={`${name} ${i + 1} value`} placeholder="Value" autoComplete="off" value={v} onFocus={() => v === KEEP && put(i, [k, ''])} onChange={(e: any) => put(i, [k, e.target.value])} />
-      <IconButton icon="xmark" variant="plain" label={`Remove ${name} ${i + 1}`} onClick={() => onChange(value.filter((_, j) => j !== i))} /></div>)}
+      <Secret label={null} aria-label={`${name} ${i + 1} value`} placeholder="Value" value={v} onChange={(x) => put(i, [k, x])} />
+      <IconButton icon="xmark" variant="plain" label={`Remove ${name} ${i + 1}`} onClick={() => { ids.current.splice(i, 1); onChange(value.filter((_, j) => j !== i)); }} /></div>)}
     <Button variant="gray" size="sm" icon="plus" onClick={() => onChange([...value, ['', '']])}>Add {name}</Button></fieldset>;
 }
 function Fields({ f, set, hint, docs }: { f: Form; set: (f: Form) => void; hint?: string; docs?: string }) {
@@ -64,11 +73,11 @@ function Fields({ f, set, hint, docs }: { f: Form; set: (f: Form) => void; hint?
   const apps = useData<any>('settings').data?.apps as any[] | undefined;
   const [more, setMore] = useState(f.headers.length > 0 || !!f.cwd || !!f.oauthApp || !!f.scope || f.transport === 'sse');
   return (<div className="stack">
-    <TextField label="Name" required placeholder="GitHub work" hint="Use a name that tells your accounts apart. Tool names start with it." {...on('label')} />
+    <TextField label="Name" required maxLength={60} placeholder="GitHub work" hint="Use a name that tells your accounts apart. Tool names start with it." {...on('label')} />
     {f.kind === 'remote' ? <>
       <TextField label="Address" required type="url" placeholder="https://example.com/mcp" {...on('url')} />
       <Select label="How to sign in" value={f.auth} onChange={(auth) => set({ ...f, auth })} options={[{ value: 'oauth', label: 'In the browser (OAuth)', description: 'You sign in on the provider’s own page' }, { value: 'token', label: 'With an access token or API key', description: 'Sent as a Bearer token' }, { value: 'none', label: 'No sign-in, or custom headers' }]} />
-      {f.auth === 'token' && <PasswordField label="Access token" required autoComplete="off" hint={<>{hint} {docs && <a href={docs} target="_blank" rel="noreferrer">Open the token page</a>}</>} value={f.token} onFocus={() => f.token === KEEP && set({ ...f, token: '' })} onChange={(e: any) => set({ ...f, token: e.target.value })} />}
+      {f.auth === 'token' && <Secret label="Access token" required hint={(hint || docs) && <span>{hint} {docs && <a href={docs} target="_blank" rel="noreferrer">Open the token page</a>}</span>} value={f.token} onChange={(token) => set({ ...f, token })} />}
       {more ? <>
         <Select label="Connection type" value={f.transport} onChange={(transport) => set({ ...f, transport })} options={[{ value: 'auto', label: 'Find out automatically' }, { value: 'http', label: 'Streamable HTTP' }, { value: 'sse', label: 'SSE (older servers)' }]} />
         {f.auth === 'oauth' && <><Select label="OAuth app" value={f.oauthApp} onChange={(oauthApp) => set({ ...f, oauthApp })} hint="Most providers register Fruit Gateway by themselves. Add your own app in Settings if one does not." options={[{ value: '', label: 'Register automatically' }, ...(apps ?? []).map((a) => ({ value: a.id, label: a.label }))]} />
@@ -175,7 +184,7 @@ export function ToolDrawer({ conn, tool, onClose }: { conn: { id: string; label:
     <p className="muted">Agents see it as <code>{conn.slug}__{tool.name}</code></p>
     {tool.destructive && <Callout tone="warning">This tool says it can delete or overwrite things. A test run is real.</Callout>}
     <Textarea label="Input" className="mono" rows={8} value={args} onChange={(e: any) => setArgs(e.target.value)} />
-    {out && <div><p className="row"><Badge tone={out.result.isError ? 'danger' : 'success'} dot>{out.result.isError ? 'Error' : 'Worked'}</Badge><span className="muted">{out.ms} ms</span></p><CodeBlock code={(shown || JSON.stringify(out.result, null, 2)).slice(0, 20000)} title="Answer" /></div>}
+    {out && <div className="stack tight"><p className="row"><Badge tone={out.result.isError ? 'danger' : 'success'} dot>{out.result.isError ? 'Error' : 'Worked'}</Badge><span className="muted">{out.ms} ms</span></p><CodeBlock code={(shown || JSON.stringify(out.result, null, 2)).slice(0, 20000)} title="Answer" /></div>}
     <CodeBlock title="Input schema" language="json" code={JSON.stringify(tool.schema, null, 2)} />
   </div></Drawer>;
 }
@@ -190,7 +199,7 @@ export function Connection({ id }: { id: string }) {
   const [f, setF] = useState<Form | null>(null);
   const [slug, setSlug] = useState<string | null>(null);
   const [busy, run] = useBusy();
-  if (error?.status === 404) return <Card><EmptyState icon="link" title="This connection no longer exists" action={<Button onClick={() => go('connections')}>All connections</Button>} /></Card>;
+  if (error?.status === 404) return <><Head title="Connections" /><Card><EmptyState icon="link" title="This connection no longer exists" action={<Button onClick={() => go('connections')}>All connections</Button>} /></Card></>;
   if (!c) return <div className="wait"><Spinner /></div>;
   const s = c.secret;
   const form: Form = f ?? { ...BLANK, label: c.label, provider: c.provider, kind: c.transport === 'stdio' ? 'local' : 'remote', transport: c.transport, url: s.url ?? '', auth: s.auth ?? 'none', token: s.token ?? '', headers: Object.entries(s.headers ?? {}) as Pair[], command: s.command ?? '', args: join(s.args ?? []), env: Object.entries(s.env ?? {}) as Pair[], cwd: s.cwd ?? '', oauthApp: s.oauthApp ?? '', scope: s.scope ?? '' };
@@ -212,7 +221,8 @@ export function Connection({ id }: { id: string }) {
     <Tabs value={tab} onChange={setTab} tabs={[{ value: 'tools', label: 'Tools', count: c.toolList.length }, { value: 'edit', label: 'Settings' }, ...(c.transport === 'stdio' ? [{ value: 'log', label: 'Program output' }] : [])]} />
     {tab === 'tools' && <Card>{c.toolList.length ? <>
       <div className="row between pad"><SearchField size="sm" placeholder="Search tools" aria-label="Search tools" value={q} onChange={(e: any) => setQ(e.target?.value ?? e)} onClear={() => setQ('')} /><span className="row tight"><Button size="sm" variant="gray" onClick={() => toggle(tools.map((t: any) => t.name), true)}>Allow all</Button><Button size="sm" variant="gray" onClick={() => toggle(tools.map((t: any) => t.name), false)}>Block all</Button></span></div>
-      {tools.map((t: any) => <ToolRow key={t.name} t={t} off={c.offTools.includes(t.name)} changed={c.changedTools.includes(t.name)} onToggle={(on) => toggle([t.name], on)} onOpen={() => setTool(t)} />)}</>
+      {tools.map((t: any) => <ToolRow key={t.name} t={t} off={c.offTools.includes(t.name)} changed={c.changedTools.includes(t.name)} onToggle={(on) => toggle([t.name], on)} onOpen={() => setTool(t)} />)}
+      {!tools.length && <p className="muted pad">No tool matches “{q}”.</p>}</>
       : <EmptyState icon="grid" title={c.status === 'starting' ? 'Starting…' : 'No tools yet'} description={c.status === 'ready' ? 'This MCP offers no tools.' : 'Tools appear here once it is connected.'} />}</Card>}
     {tab === 'edit' && <Card className="narrow"><form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { const { provider, ...b } = pack(form); await patch(`connection/${id}`, { ...(f ? b : { label: b.label }), ...(slug !== null ? { slug } : {}) }); setF(null); setSlug(null); ok('Saved'); await reload(); }); }}>
       <Fields key={id} f={form} set={setF} />
@@ -234,13 +244,15 @@ export function Tools() {
   if (!data) return <div className="wait"><Spinner /></div>;
   const flip = (c: any, name: string, on: boolean) => { const offTools = on ? c.offTools.filter((n: string) => n !== name) : [...c.offTools, name]; setAll({ ...all, [c.id]: { ...c, offTools } }); patch(`connection/${c.id}`, { offTools }).catch((e) => { oops(e); reload(); }); };
   const full = data.map((c) => all[c.id]).filter(Boolean);
+  const hit = (t: any) => `${t.name} ${t.title ?? ''} ${t.description}`.toLowerCase().includes(q.toLowerCase());
   const total = full.reduce((n, c) => n + c.toolList.length - c.offTools.length, 0);
   return (<>
     <Head title="Tools" text={`${plural(Math.max(total, 0), 'tool')} allowed. A tool you switch off here is off for every agent.`} />
     <SearchField placeholder="Search every tool" aria-label="Search every tool" value={q} onChange={(e: any) => setQ(e.target?.value ?? e)} onClear={() => setQ('')} />
-    <div className="stack">{full.map((c) => { const list = c.toolList.filter((t: any) => `${t.name} ${t.title ?? ''} ${t.description}`.toLowerCase().includes(q.toLowerCase())); return list.length > 0 && (
+    <div className="stack">{full.map((c) => { const list = c.toolList.filter(hit); return list.length > 0 && (
       <Card key={c.id}><a className="tool-head" href={`#/connections/${c.id}`}><Tile name={c.label} size={28} color={c.color} /><b>{c.label}</b><span className="muted">{plural(list.length, 'tool')}</span></a>
         {list.map((t: any) => <ToolRow key={t.name} t={t} off={c.offTools.includes(t.name)} changed={c.changedTools.includes(t.name)} onToggle={(on) => flip(c, t.name, on)} onOpen={() => setOpen({ c, t })} />)}</Card>); })}
+      {q && full.length > 0 && !full.some((c) => c.toolList.some((t: any) => hit(t))) && <p className="muted">No tool matches “{q}”.</p>}
       {!data.length && <Card><EmptyState icon="grid" title="No tools yet" description="Connect an MCP and its tools appear here." action={<Button onClick={() => go('add')}>Add MCP</Button>} /></Card>}</div>
     {open && <ToolDrawer conn={open.c} tool={open.t} onClose={() => setOpen(null)} />}
   </>);

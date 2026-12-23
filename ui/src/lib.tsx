@@ -40,7 +40,7 @@ export function useData<T = any>(path: string | null, every = 0): { data?: T; er
   return s.path === path ? { data: s.data, error: s.error, reload } : { reload };
 }
 export function useRoute(): string[] {
-  const read = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const read = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   const [r, set] = useState(read);
   useEffect(() => { const f = () => { set(read()); window.scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   return r;

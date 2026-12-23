@@ -12,7 +12,8 @@ import { PW, tmp, txt, until } from './helpers.js';
 const CLI = resolve(__dirname, '../dist/cli.js');
 const dir = tmp();
 let p: ChildProcess, out = '', at = '', cookie = '', key = '';
-const start = (extra: string[] = [], env: Record<string, string> = {}, d = dir) => { out = ''; const c = spawn(process.execPath, [CLI, '--no-open', '--data', d, ...extra], { env: { ...process.env, ...env } }); c.stdout!.on('data', (x) => (out += x)); c.stderr!.on('data', (x) => (out += x)); return c; };
+const started: ChildProcess[] = [];
+const start = (extra: string[] = [], env: Record<string, string> = {}, d = dir) => { out = ''; const c = spawn(process.execPath, [CLI, '--no-open', '--data', d, ...extra], { env: { ...process.env, ...env } }); c.stdout!.on('data', (x) => (out += x)); c.stderr!.on('data', (x) => (out += x)); started.push(c); return c; };
 const stop = (c: ChildProcess) => new Promise<number | null>((r) => { if (c.exitCode !== null) return r(c.exitCode); c.on('exit', r); c.kill('SIGINT'); });
 const api = async (method: string, path: string, body: any = {}) => { const r = await fetch(`${at}/api/${path}`, { method, headers: { 'x-fruit-gateway': '1', cookie }, body: method === 'GET' ? undefined : JSON.stringify(body) }); const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0]; return { status: r.status, body: await r.json() as any }; };
 const once = (args: string[], env: Record<string, string> = {}) => new Promise<{ code: number | null; out: string }>((r) => { let o = ''; const c = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, ...env } }); c.stdout.on('data', (x) => (o += x)); c.stderr.on('data', (x) => (o += x)); c.on('exit', (code) => r({ code, out: o })); });
@@ -27,7 +28,10 @@ beforeAll(async () => {
   await until(async () => (await api('GET', 'connections')).body[0].status === 'ready');
   key = (await api('POST', 'agents', { name: 'bridge' })).body.key;
 });
-afterAll(async () => { await stop(p); });
+afterAll(async () => {
+  await stop(p);
+  for (const c of started) if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL'); // a failed test must not leave a gateway running
+});
 
 describe('the command', () => {
   it('serves the web page with its scripts', async () => {
@@ -80,7 +84,8 @@ describe('the command', () => {
     const code = await until(() => /Code\s+(\S+)/.exec(out)?.[1]);
     const u = /(http:\/\/127\.0\.0\.1:\d+)\/mcp/.exec(out)![1];
     await fetch(`${u}/api/setup`, { method: 'POST', headers: { 'x-fruit-gateway': '1' }, body: JSON.stringify({ code, email: 'a@b.c', password: PW }) });
-    await new Promise((r) => setTimeout(r, 2500));
+    // Saved about a second after the first unlock; later on a busy machine, so wait for it instead of a fixed time.
+    await until(() => ['gateway.db', 'gateway.db-wal'].some((f) => existsSync(join(d, f)) && readFileSync(join(d, f)).includes('wrap.server')));
     await stop(c);
     c = start([], env, d);
     await until(async () => (await fetch(`${u}/health`).then((r) => r.json() as any, () => null))?.unlocked === true);
