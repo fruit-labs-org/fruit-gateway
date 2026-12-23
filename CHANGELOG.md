@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-23)
 
 - The recovery code stays on the page until you say you have saved it. Before, it could disappear after a few seconds, both at first setup and after a password reset.
 - A saved token, header or variable is only replaced when you type a new value. Before, clicking into it, or pressing Enter there, could wipe it.

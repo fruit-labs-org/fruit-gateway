@@ -1,6 +1,6 @@
 {
   "name": "fruit-gateway",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "One local home for all your MCP servers. Connect every account once, choose what each AI agent can use, and keep the logins encrypted on your own computer.",
   "type": "module",
   "bin": {
