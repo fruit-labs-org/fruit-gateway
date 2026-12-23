@@ -1,10 +1,10 @@
 import { Badge, Button, Callout, Card, CodeBlock, ConfirmDialog, Drawer, EmptyState, IconButton, Menu, PasswordField, SearchField, SegmentedControl, Select, Spinner, Switch, Tabs, Textarea, TextField } from '@fruit-labs/design';
 import { useMemo, useRef, useState } from 'react';
+import { hasSecret, KEEP } from '../../src/core/mask';
 import { del, get, go, Head, ok, oops, patch, plural, post, signIn, Tile, useBusy, useData, type Conn } from './lib';
 
 const STATUS: Record<string, [string, any]> = { ready: ['Connected', 'success'], starting: ['Starting', 'neutral'], signin: ['Sign in needed', 'warning'], error: ['Problem', 'danger'], off: ['Off', 'neutral'] };
 export const StatusBadge = ({ c }: { c: Conn }) => { const [t, tone] = STATUS[c.status] ?? STATUS.off; return <Badge tone={tone} dot>{t}</Badge>; };
-const KEEP = '••••••••';
 
 export function SignIn({ c, size = 'sm', again }: { c: { id: string; label: string }; size?: 'sm' | 'md'; again?: boolean }) {
   const [busy, run] = useBusy();
@@ -68,14 +68,16 @@ function Pairs({ label, value, onChange, name }: { label: string; value: Pair[];
       <IconButton icon="xmark" variant="plain" label={`Remove ${name} ${i + 1}`} onClick={() => { ids.current.splice(i, 1); onChange(value.filter((_, j) => j !== i)); }} /></div>)}
     <Button variant="gray" size="sm" icon="plus" onClick={() => onChange([...value, ['', '']])}>Add {name}</Button></fieldset>;
 }
+const DOTS = 'The dots are a saved value. Leave them to keep it, or type a new value over all of them.';
 function Fields({ f, set, hint, docs }: { f: Form; set: (f: Form) => void; hint?: string; docs?: string }) {
   const on = (k: keyof Form) => ({ value: f[k] as string, onChange: (e: any) => set({ ...f, [k]: e.target.value }) });
   const apps = useData<any>('settings').data?.apps as any[] | undefined;
+  const inUrl = hasSecret(f.url), inArgs = hasSecret(split(f.args));
   const [more, setMore] = useState(f.headers.length > 0 || !!f.cwd || !!f.oauthApp || !!f.scope || f.transport === 'sse');
   return (<div className="stack">
     <TextField label="Name" required maxLength={60} placeholder="GitHub work" hint="Use a name that tells your accounts apart. Tool names start with it." {...on('label')} />
     {f.kind === 'remote' ? <>
-      <TextField label="Address" required type="url" placeholder="https://example.com/mcp" {...on('url')} />
+      <TextField label="Address" required type="url" placeholder="https://example.com/mcp" hint={inUrl ? 'There is a key or password in this address. It is saved encrypted and shown as dots. If the provider allows it, use an access token or a header below instead.' : f.url.includes(KEEP) ? DOTS : undefined} {...on('url')} />
       <Select label="How to sign in" value={f.auth} onChange={(auth) => set({ ...f, auth })} options={[{ value: 'oauth', label: 'In the browser (OAuth)', description: 'You sign in on the provider’s own page' }, { value: 'token', label: 'With an access token or API key', description: 'Sent as a Bearer token' }, { value: 'none', label: 'No sign-in, or custom headers' }]} />
       {f.auth === 'token' && <Secret label="Access token" required hint={(hint || docs) && <span>{hint} {docs && <a href={docs} target="_blank" rel="noreferrer">Open the token page</a>}</span>} value={f.token} onChange={(token) => set({ ...f, token })} />}
       {more ? <>
@@ -87,7 +89,7 @@ function Fields({ f, set, hint, docs }: { f: Form; set: (f: Form) => void; hint?
     </> : <>
       <Callout tone="warning">This program runs on {location.hostname === '127.0.0.1' || location.hostname === 'localhost' ? 'your computer' : 'the server'} with your permissions. Only add ones you trust.</Callout>
       <TextField label="Command" required placeholder="npx" {...on('command')} />
-      <TextField label="Arguments" placeholder="-y @playwright/mcp@latest" hint="Put quotes around parts that contain spaces" {...on('args')} />
+      <TextField label="Arguments" placeholder="-y @playwright/mcp@latest" hint={inArgs ? 'There is a key or password in here. It is saved encrypted and shown as dots. If the program can read it from an environment variable, add it below instead.' : f.args.includes(KEEP) ? DOTS : 'Put quotes around parts that contain spaces'} {...on('args')} />
       <Pairs label="Environment variables" name="variable" value={f.env} onChange={(env) => set({ ...f, env })} />
       {more ? <TextField label="Working folder" optional {...on('cwd')} /> : <Button variant="plain" size="sm" onClick={() => setMore(true)}>More options</Button>}
     </>}

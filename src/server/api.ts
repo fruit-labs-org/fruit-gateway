@@ -2,6 +2,7 @@
 import { apps, connectApp, importable, parsePasted, snippet, type Found } from '../cli/clients.js';
 import { sha256, token, unwrap, wrap, seal, open, newKey } from '../core/crypto.js';
 import type { Hub } from '../core/hub.js';
+import { KEEP, MaskError, maskArgs, maskText, restoreArgs, restoreText, scrubAll, tidyUrl } from '../core/mask.js';
 import { keychainDelete, keychainName, keychainSet } from '../core/keychain.js';
 import { PROVIDERS, providerFor } from '../core/providers.js';
 import type { Connection, Secret, Settings, Store, Transport } from '../core/store.js';
@@ -12,7 +13,6 @@ export class Fail extends Error { constructor(readonly status: number, msg: stri
 export interface Ctx { method: string; path: string[]; query: URLSearchParams; body: any; ip: string; session?: string; signedIn: boolean; setCookie(id: string | null): void }
 export interface Opts { local: boolean; base: () => string; setupCode: string }
 
-const KEEP = '••••••••'; // stands for "a saved secret, unchanged"
 const str = (v: unknown, name: string, max = 200): string => {
   if (typeof v !== 'string' || !v.trim()) throw new Fail(400, `${name} is required`);
   if (v.length > max) throw new Fail(400, `${name} is too long`);
@@ -34,13 +34,19 @@ const merge = (next: any, old: Record<string, string> = {}) => {
   return out;
 };
 
+/** Dots that stand for a saved value become that value again. Dots are never saved. */
+const real = <T>(f: () => T): T => { try { return f(); } catch (e) { throw e instanceof MaskError ? new Fail(400, e.message) : e; } };
+const program = (s: Secret) => [maskText(s.command ?? ''), ...maskArgs(s.args)].join(' ');
+
 function readSecret(b: any, transport: Transport, old: Secret = {}): Secret {
   if (transport === 'stdio') {
     const args = b.args ?? old.args ?? [];
     if (!Array.isArray(args) || !args.every((a: unknown) => typeof a === 'string')) throw new Fail(400, 'Arguments must be a list of text');
-    return { command: str(b.command ?? old.command, 'Command', 1000), args, env: merge(b.env ?? mask(old.env), old.env), cwd: typeof b.cwd === 'string' ? b.cwd.trim() || undefined : old.cwd };
+    const command = b.command === undefined ? old.command : typeof b.command === 'string' ? real(() => restoreText(b.command, old.command)) : b.command;
+    return { command: str(command, 'Command', 1000), args: b.args ? real(() => restoreArgs(args, old.args)) : args, env: merge(b.env ?? mask(old.env), old.env), cwd: typeof b.cwd === 'string' ? b.cwd.trim() || undefined : old.cwd };
   }
-  const url = str(b.url ?? old.url, 'Address', 4000);
+  const was = old.url && tidyUrl(old.url);
+  const url = b.url === undefined ? str(old.url, 'Address', 4000) : real(() => restoreText(tidyUrl(str(b.url, 'Address', 4000)), was));
   let u: URL;
   try { u = new URL(url); } catch { throw new Fail(400, 'That address is not valid. It should start with https://'); }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Fail(400, 'The address must start with https:// or http://');
@@ -96,7 +102,7 @@ export class Api {
     return {
       id: c.id, slug: c.slug, label: c.label, provider: c.provider, color: PROVIDERS.find((q) => q.id === c.provider)?.color, transport: c.transport, enabled: c.enabled, status: c.enabled ? (u?.status ?? 'off') : 'off', error: c.enabled ? (u?.error ?? '') : '',
       tools: c.catalog.tools.length, resources: c.catalog.resources.length + c.catalog.templates.length, prompts: c.catalog.prompts.length, changed: c.changed.length,
-      where: c.transport === 'stdio' ? [s.command, ...(s.args ?? [])].join(' ') : new URL(s.url!).host, auth: s.auth ?? 'none', signedIn: s.auth === 'oauth' && this.hub.oauth.signedIn(c.id), created: c.created,
+      where: c.transport === 'stdio' ? program(s) : new URL(s.url!).host, auth: s.auth ?? 'none', signedIn: s.auth === 'oauth' && this.hub.oauth.signedIn(c.id), created: c.created,
     };
   }
   private conn(id: string): Connection { const c = this.store.connection(id); if (!c) throw new Fail(404, 'That connection no longer exists'); return c; }
@@ -151,14 +157,14 @@ export class Api {
       case 'POST lock': await this.hub.stopAll(); s.lock(); this.sessions.clear(); c.setCookie(null); this.hub.changed(); return {};
       case 'GET home': {
         const list = s.connections().map((x) => this.view(x));
-        return { endpoint: this.endpoint(), connections: list, agents: s.agents().length, used: s.agents().some((a) => a.lastUsed), days: s.perDay(14), recent: s.calls({ limit: 6 }).map(({ detail, ...r }) => r), tools: this.hub.tools(s.profile('default')!).length };
+        return { endpoint: this.endpoint(), connections: list, agents: s.agents().length, used: s.agents().some((a) => a.lastUsed), days: s.perDay(14), recent: scrubAll(s.calls({ limit: 6 }).map(({ detail, ...r }) => r), this.hub.known()), tools: this.hub.tools(s.profile('default')!).length };
       }
       case 'GET providers': return PROVIDERS;
       case 'GET connections': return s.connections().map((x) => this.view(x));
       case 'GET connection': {
-        const x = this.conn(p[1]), sec = s.secret(x.id), u = this.hub.ups.get(x.id);
-        return { ...this.view(x), secret: { ...sec, env: mask(sec.env), headers: mask(sec.headers), token: sec.token ? KEEP : '' }, log: u?.stderr ?? '', server: u?.server, protocol: u?.protocol, offTools: x.offTools, changedTools: x.changed,
-          toolList: x.catalog.tools.map((t: any) => ({ name: t.name, title: t.title ?? t.annotations?.title, description: t.description ?? '', schema: t.inputSchema, readOnly: !!t.annotations?.readOnlyHint, destructive: t.annotations?.destructiveHint === true })) };
+        const x = this.conn(p[1]), sec = s.secret(x.id), u = this.hub.ups.get(x.id), known = this.hub.known(x.id);
+        return { ...this.view(x), secret: { ...sec, ...(sec.command !== undefined ? { command: maskText(sec.command), args: maskArgs(sec.args) } : {}), ...(sec.url ? { url: maskText(tidyUrl(sec.url)) } : {}), env: mask(sec.env), headers: mask(sec.headers), token: sec.token ? KEEP : '' }, log: u?.log ?? '', server: scrubAll(u?.server, known), protocol: u?.protocol, offTools: x.offTools, changedTools: x.changed,
+          toolList: x.catalog.tools.map((t: any) => ({ name: t.name, title: scrubAll(t.title ?? t.annotations?.title, known), description: scrubAll(t.description ?? '', known), schema: scrubAll(t.inputSchema, known), readOnly: !!t.annotations?.readOnlyHint, destructive: t.annotations?.destructiveHint === true })) };
       }
       case 'POST connections': {
         const transport: Transport = ['stdio', 'http', 'sse', 'auto'].includes(b.transport) ? b.transport : 'auto';
@@ -210,7 +216,7 @@ export class Api {
           try { return { url: await this.hub.oauth.begin(x.id, sec.url) }; }
           catch (e: any) {
             const none = /registration|register/i.test(String(e?.message));
-            throw new Fail(502, none ? 'This provider does not let apps register themselves. Add your own OAuth app in Settings and choose it on this connection, or use an access token.' : `Sign-in could not start: ${String(e?.message ?? e).slice(0, 300)}`);
+            throw new Fail(502, none ? 'This provider does not let apps register themselves. Add your own OAuth app in Settings and choose it on this connection, or use an access token.' : `Sign-in could not start: ${this.hub.clean(String(e?.message ?? e)).slice(0, 300)}`);
           }
         }
         if (p[2] === 'try') {
@@ -218,7 +224,7 @@ export class Api {
           if (!t) throw new Fail(404, 'That tool is not on this connection');
           const t0 = performance.now();
           const r = await this.hub.callConn({ id: '', name: 'You (test)', client: '', profile: 'default', prefix: '', created: 0, lastUsed: null, kind: 'key' }, x, t.name, b.arguments ?? {});
-          return { result: r, ms: Math.round(performance.now() - t0) };
+          return { result: scrubAll(r, this.hub.known(x.id)), ms: Math.round(performance.now() - t0) };
         }
         break;
       }
@@ -278,7 +284,7 @@ export class Api {
       case 'GET authorize': { const v = this.agentAuth.view(p[1]); if (!v) throw new Fail(404, 'This request has expired. Start again from your agent.'); return v; }
       case 'POST authorize': return { url: this.agentAuth.decide(p[1] ?? '', !!b.allow, String(b.profile ?? 'default')) };
 
-      case 'GET activity': return s.calls({ limit: Number(c.query.get('limit')) || 100, before: Number(c.query.get('before')) || undefined, conn: c.query.get('conn') || undefined, agent: c.query.get('agent') || undefined, failed: c.query.get('failed') === '1' });
+      case 'GET activity': return scrubAll(s.calls({ limit: Number(c.query.get('limit')) || 100, before: Number(c.query.get('before')) || undefined, conn: c.query.get('conn') || undefined, agent: c.query.get('agent') || undefined, failed: c.query.get('failed') === '1' }), this.hub.known());
       case 'DELETE activity': s.clearCalls(); return {};
 
       case 'GET settings': return { ...s.settings(), email: s.meta('email'), keychain: this.o.local ? keychainName() : undefined, autoUnlock: !!s.meta('wrap.device'), serverUnlock: !!s.meta('wrap.server'), apps: s.oauthApps(), redirect: this.hub.oauth.redirect, folder: s.dir };
@@ -349,6 +355,6 @@ export class Api {
     const id = sha256(JSON.stringify(f)).slice(0, 16);
     this.found.set(id, f);
     const have = this.store.connections().some((c) => { const s = this.store.secret(c.id); return f.secret.url ? s.url === f.secret.url && c.label === f.name : s.command === f.secret.command && JSON.stringify(s.args) === JSON.stringify(f.secret.args); });
-    return { id, app: f.app, name: f.name, kind: f.transport === 'stdio' ? 'local' : 'remote', where: f.secret.url ? new URL(f.secret.url).host : [f.secret.command, ...(f.secret.args ?? [])].join(' '), secrets: Object.keys({ ...f.secret.env, ...f.secret.headers }), have };
+    return { id, app: f.app, name: f.name, kind: f.transport === 'stdio' ? 'local' : 'remote', where: f.secret.url ? new URL(f.secret.url).host : program(f.secret), secrets: Object.keys({ ...f.secret.env, ...f.secret.headers }), have };
   }
 }

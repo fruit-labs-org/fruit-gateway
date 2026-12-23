@@ -2,6 +2,7 @@
 // two accounts of the same provider never collide, and filtered by the agent's profile.
 import { ProtocolError, Server } from '@modelcontextprotocol/server';
 import { sha256 } from './crypto.js';
+import { maskText, scrub, scrubAll, secretValues } from './mask.js';
 import { NeedsSignIn, OAuth } from './oauth.js';
 import { search } from './search.js';
 import type { Agent, Connection, Profile, Store } from './store.js';
@@ -56,6 +57,14 @@ export class Hub {
   async stopAll() { await Promise.all([...this.ups.values()].map((u) => u.stop())); this.ups.clear(); }
   async remove(id: string) { await this.ups.get(id)?.stop(); this.ups.delete(id); this.store.deleteConnection(id); this.changed(); }
 
+  /** Secret values of one connection, or of all. They are taken out of everything people can read. */
+  known(id?: string): string[] {
+    if (!this.store.unlocked) return [];
+    const ids = id ? [id] : this.store.connections().map((c) => c.id);
+    return [...new Set(ids.flatMap((i) => [...secretValues(this.store.secret(i)), ...(this.ups.get(i)?.known ?? [])]))].sort((a, b) => b.length - a.length);
+  }
+  clean(text: string): string { return maskText(scrub(text, this.known())); }
+
   // ---------- what a profile can see ----------
   conns(p: Profile): Connection[] { return this.store.connections().filter((c) => c.enabled && (p.rules[c.id]?.on ?? p.includeNew)); }
   tools(p: Profile): Seen[] {
@@ -77,9 +86,10 @@ export class Hub {
   private async logged<T>(a: Agent, conn: Connection, kind: string, name: string, input: unknown, run: () => Promise<T>): Promise<T> {
     const t0 = performance.now();
     const details = this.store.settings().logDetails;
-    const cut = (v: unknown) => { const s = JSON.stringify(v) ?? ''; return s.length > 20000 ? `${s.slice(0, 20000)}… (cut)` : s; };
+    const known = details ? this.known(conn.id) : [];
+    const cut = (v: unknown) => { const s = JSON.stringify(scrubAll(v, known)) ?? ''; return s.length > 20000 ? `${s.slice(0, 20000)}… (cut)` : s; };
     const done = (ok: boolean, output: unknown) => {
-      try { this.store.log({ agent: a.name, conn: conn.label, tool: name, kind, ok, ms: performance.now() - t0, detail: details ? { input: cut(input), output: cut(output) } : undefined }); } catch { /* never fail a call over its log line */ }
+      try { this.store.log({ agent: a.name, conn: conn.label, tool: kind === 'resource' ? maskText(name) : name, kind, ok, ms: performance.now() - t0, detail: details ? { input: cut(input), output: cut(output) } : undefined }); } catch { /* never fail a call over its log line */ }
     };
     try {
       const r = await run();

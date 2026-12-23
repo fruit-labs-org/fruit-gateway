@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSyn
 import { homedir, platform } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stripJsonc } from '../core/jsonc.js';
+import { hasSecret, tidyUrl } from '../core/mask.js';
 import { type Secret, type Transport } from '../core/store.js';
 
 export const NAME = 'fruit-gateway';
@@ -115,7 +116,7 @@ function fromEntry(app: string, name: string, e: any): Found | undefined {
   const url = e.url ?? e.serverUrl ?? e.httpUrl;
   if (typeof url === 'string' && /^https?:/.test(url)) {
     const headers = strs(e.headers ?? e.http_headers);
-    return { app, name, transport: e.type === 'sse' ? 'sse' : 'auto', secret: { url, headers, auth: Object.keys(headers).length ? 'none' : 'oauth' } };
+    return { app, name, transport: e.type === 'sse' ? 'sse' : 'auto', secret: { url, headers, auth: Object.keys(headers).length || hasSecret(tidyUrl(url)) ? 'none' : 'oauth' } };
   }
   const cmd = Array.isArray(e.command) ? e.command : [e.command, ...(Array.isArray(e.args) ? e.args : [])];
   if (typeof cmd[0] === 'string') return { app, name, transport: 'stdio', secret: { command: cmd[0], args: cmd.slice(1).map(String), env: strs(e.env ?? e.environment), ...(typeof e.cwd === 'string' ? { cwd: e.cwd } : {}) } };

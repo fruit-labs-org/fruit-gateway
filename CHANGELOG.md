@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 (2026-12-23)
+
+- Keys and passwords typed into a program's arguments or into an address are now shown as dots. Before, the web page and its API showed them in clear. This covers cards, the settings form, the import list, activity, error messages and program output.
+- Editing a connection keeps a hidden value as long as you leave its dots alone. Type over all the dots to replace it. If a hidden value moves to another name or another server, you are asked to enter it again.
+- The form tells you when it sees a key or password in the arguments or the address, and where it fits better.
+- Addresses with a login in them, such as https://name:password@example.com, now connect. Before, they always failed.
+- An imported address that already has a key in it no longer asks for a browser sign-in.
+
 ## 0.1.1 (2026-12-23)
 
 - The recovery code stays on the page until you say you have saved it. Before, it could disappear after a few seconds, both at first setup and after a password reset.

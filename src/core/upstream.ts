@@ -2,6 +2,7 @@
 import { Client, SSEClientTransport, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
 import { sha256 } from './crypto.js';
+import { maskText, scrub, secretValues } from './mask.js';
 import { NeedsSignIn, type OAuth } from './oauth.js';
 import type { Catalog, Connection, Store } from './store.js';
 
@@ -32,6 +33,8 @@ export class Upstream {
   stderr = '';
   protocol = '';
   server?: { name?: string; version?: string };
+  /** Secret values this connection has used since the start, so old output stays clean after an edit. */
+  readonly known = new Set<string>();
   private client?: Client;
   private starting?: Promise<Client>;
   private retry?: NodeJS.Timeout;
@@ -41,7 +44,16 @@ export class Upstream {
 
   constructor(readonly id: string, private store: Store, private oauth: OAuth, private changed: () => void) {}
   private get conn(): Connection { return this.store.connection(this.id)!; }
-  private set(s: Status, error = '') { this.status = s; this.error = error; this.since = Date.now(); this.changed(); }
+  private set(s: Status, error = '') { this.status = s; this.error = this.clean(error); this.since = Date.now(); this.changed(); }
+
+  private clean(text: string): string {
+    if (this.store.unlocked && this.store.connection(this.id)) for (const v of secretValues(this.store.secret(this.id))) this.known.add(v);
+    return maskText(scrub(text, [...this.known].sort((a, b) => b.length - a.length)));
+  }
+  /** Agents, the log and the page all show this message. */
+  private tidy(e: any) { try { if (typeof e?.message === 'string') e.message = this.clean(e.message); } catch { /* a fixed message */ } return e; }
+  /** What the program printed. More is kept than shown, so a secret is never cut in half at the start. */
+  get log(): string { return this.clean(this.stderr).slice(-8000); }
 
   /** A connected client, starting the server when needed. */
   ensure(): Promise<Client> {
@@ -65,6 +77,7 @@ export class Upstream {
       this.set('ready');
       return c;
     } catch (e) {
+      this.tidy(e);
       const c = this.client;
       this.client = undefined;
       await c?.close().catch(() => {});
@@ -100,21 +113,29 @@ export class Upstream {
       return c;
     };
 
+    this.stderr = '';
     if (conn.transport === 'stdio') {
       if (!s.command) throw new Error('No command set');
-      this.stderr = '';
       return link(() => {
         const t = new StdioClientTransport({ command: s.command!, args: s.args ?? [], env: { ...getDefaultEnvironment(), ...(s.env ?? {}) }, cwd: s.cwd || undefined, stderr: 'pipe' });
-        t.stderr?.on('data', (d: Buffer) => (this.stderr = (this.stderr + d).slice(-8000)));
+        t.stderr?.on('data', (d: Buffer) => (this.stderr = (this.stderr + d).slice(-16000)));
         return t;
       }).catch((e) => {
-        const tail = this.stderr.trim().split('\n').slice(-3).join(' ').slice(-300);
+        this.tidy(e);
+        const tail = this.log.trim().split('\n').slice(-3).join(' ').slice(-300);
         throw tail && !e.code?.startsWith?.('ENOENT') ? new Error(`${plain(e)} Last output: ${tail}`) : e;
       });
     }
 
     const url = new URL(s.url!);
-    const headers = { ...(s.headers ?? {}), ...(s.auth === 'token' && s.token ? { Authorization: `Bearer ${s.token}` } : {}) };
+    const basic: Record<string, string> = {};
+    if (url.username || url.password) {
+      // fetch refuses addresses with a login in them, so it travels as the header it stands for.
+      const plainText = (t: string) => { try { return decodeURIComponent(t); } catch { return t; } };
+      if (s.auth !== 'oauth' && !Object.keys(s.headers ?? {}).some((k) => k.toLowerCase() === 'authorization')) basic.Authorization = `Basic ${Buffer.from(`${plainText(url.username)}:${plainText(url.password)}`).toString('base64')}`;
+      url.username = url.password = '';
+    }
+    const headers = { ...basic, ...(s.headers ?? {}), ...(s.auth === 'token' && s.token ? { Authorization: `Bearer ${s.token}` } : {}) };
     const login = s.auth === 'oauth' ? this.oauth.transportAuth(this.id, url.href) : undefined;
     const opts: any = { requestInit: { headers }, ...(login ? { authProvider: { token: login.token, onUnauthorized: login.onUnauthorized }, fetch: login.fetch } : {}) };
     const http = () => new StreamableHTTPClientTransport(url, { ...opts, reconnectionOptions: { maxRetries: 5, initialReconnectionDelay: 1000, maxReconnectionDelay: 30000, reconnectionDelayGrowFactor: 1.5 } });
@@ -167,7 +188,7 @@ export class Upstream {
   private dropped(c: Client) {
     if (this.client !== c || this.stopped) return;
     this.client = undefined;
-    const tail = this.stderr.trim().split('\n').pop()?.slice(0, 200);
+    const tail = this.log.trim().split('\n').pop()?.slice(0, 200);
     this.set('error', `The server stopped${tail ? `: ${tail}` : ''}`);
     this.later();
   }
@@ -204,9 +225,9 @@ export class Upstream {
         this.client = undefined;
         this.status = 'off';
         c.close().catch(() => {});
-        return fn(await this.ensure(), CALL);
+        return fn(await this.ensure(), CALL).catch((e2) => { throw this.tidy(e2); });
       }
-      throw e;
+      throw this.tidy(e);
     }
   }
 }

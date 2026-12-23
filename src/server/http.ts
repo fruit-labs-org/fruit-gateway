@@ -93,7 +93,7 @@ export async function serve(o: ServeOptions): Promise<{ http: HttpServer; hub: H
         const id = await hub.oauth.finish(url.searchParams);
         hub.up(id).restart().catch(() => {});
         return page(res, 200, `${o.store.connection(id)?.label ?? 'Your account'} is connected`, 'You can close this tab and go back to Fruit Gateway.');
-      } catch (e) { return page(res, 400, 'Sign-in did not finish', e instanceof Locked ? 'Unlock Fruit Gateway first, then try again.' : String((e as Error).message).slice(0, 300)); }
+      } catch (e) { return page(res, 400, 'Sign-in did not finish', e instanceof Locked ? 'Unlock Fruit Gateway first, then try again.' : hub.clean(String((e as Error).message)).slice(0, 300)); }
     }
 
     if (path.startsWith('/api/')) {
@@ -136,7 +136,7 @@ export async function serve(o: ServeOptions): Promise<{ http: HttpServer; hub: H
       if (e instanceof OAuthFail) return send(res, e.status, { error: e.code, error_description: e.message });
       if (e instanceof Locked) return send(res, 423, { error: 'The gateway is locked' });
       if (e instanceof SyntaxError) return send(res, 400, { error: 'invalid_request' });
-      console.error('Unexpected error:', e?.stack ?? e);
+      console.error('Unexpected error:', hub.clean(String(e?.stack ?? e)));
       send(res, 500, { error: 'Something went wrong. The terminal shows the details.' });
     });
   });
