@@ -19,5 +19,6 @@ Launched on 2026-12-22. npm `fruit-gateway` 0.1.0 is live; a clean `npx` install
 One admin. Elicitation and sampling are not forwarded. Older HTTP agents need a restart to see tool changes.
 
 ## Log
+- 2026-12-23: npm 0.1.2 published: secrets in program arguments and addresses are masked (`src/core/mask.ts`, shared by server and page). Fresh registry install starts on macOS. Site redeployed (Worker version 7e652c34) with `npx wrangler@4 deploy -c wrangler.jsonc`. Known limit: a secret with no recognisable name, prefix or shape stays visible.
 - 2026-12-23: npm 0.1.1 published (web UI fixes); clean registry install checked on macOS. Site redeployed so the changelog shows it (Worker version 5714ccc6).
-- 2026-12-23: Website fix pass. Web UI fixes (recovery code, saved secrets, phone menu) need npm 0.1.1. Open: secrets typed into program arguments or a URL are shown in clear in the UI. Added `/changelog/` and `/changelog.json`, both built from CHANGELOG.md. Commit c0c6957, pushed and deployed (Worker version 52855318), checked live.
+- 2026-12-23: Website fix pass. Web UI fixes (recovery code, saved secrets, phone menu) need npm 0.1.1. Secrets typed into program arguments or a URL were shown in clear (fixed in 0.1.2). Added `/changelog/` and `/changelog.json`, both built from CHANGELOG.md. Commit c0c6957, pushed and deployed (Worker version 52855318), checked live.
