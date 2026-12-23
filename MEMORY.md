@@ -19,4 +19,5 @@ Launched on 2026-12-22. npm `fruit-gateway` 0.1.0 is live; a clean `npx` install
 One admin. Elicitation and sampling are not forwarded. Older HTTP agents need a restart to see tool changes.
 
 ## Log
+- 2026-12-23: npm 0.1.1 published (web UI fixes); clean registry install checked on macOS. Site redeployed so the changelog shows it (Worker version 5714ccc6).
 - 2026-12-23: Website fix pass. Web UI fixes (recovery code, saved secrets, phone menu) need npm 0.1.1. Open: secrets typed into program arguments or a URL are shown in clear in the UI. Added `/changelog/` and `/changelog.json`, both built from CHANGELOG.md. Commit c0c6957, pushed and deployed (Worker version 52855318), checked live.
